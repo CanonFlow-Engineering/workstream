@@ -1,16 +1,20 @@
 # Independent installed-package verification
 
-This suite deliberately imports no candidate source, private module, test
-helper, or candidate hash function. It packs the candidate, installs that
-tarball into a new temporary consumer directory while npm is offline, and
-exercises only the installed public package and CLI.
+This suite imports no candidate source file, private helper, or candidate hash function. It installs a packed tarball offline into a fresh consumer directory and exercises only the installed package and CLI.
 
-Run it after `npm pack` with the package's pinned Node 24 binary:
+Preferred run from the repository root after `npm ci`:
 
-```text
-WORKSTREAM_TARBALL="$PWD/canonflow-workstream-0.0.0.tgz" \\
-WORKSTREAM_NODE="$PWD/node_modules/node/bin/node" \\
+```sh
+npm run test:independent
+```
+
+Manual run after `npm pack`:
+
+```sh
+WORKSTREAM_TARBALL="$PWD/canonflow-workstream-0.0.0.tgz" \
+WORKSTREAM_NPM_CLI="<path-to-npm-cli.js>" \
+WORKSTREAM_NODE="$PWD/node_modules/node/bin/node" \
 "$PWD/node_modules/node/bin/node" --test verification/independent/installed-package.test.mjs
 ```
 
-It is not included in the package and does not alter the candidate runtime.
+The suite is excluded from the published package (`files` in `package.json` includes only `dist`, `README.md`, `LICENSE`, and `AGENTS.md`). It never alters candidate source files.

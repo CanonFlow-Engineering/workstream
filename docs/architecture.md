@@ -1,99 +1,49 @@
-# Workstream local-first architecture
+# Local-first architecture
 
-Workstream has one local storage boundary. `.workstream/workstream.db` is a
-SQLite database with an append-only event ledger and read projections. The
-database uses Node.js 24 `node:sqlite`; no service process is required.
+Workstream stores one local ledger per root directory in `.workstream/workstream.db` using Node 24 `node:sqlite` (`DatabaseSync`). Evidence files live in `.workstream/evidence/sha256/<digest>`. The package has no runtime npm dependencies.
 
-Each event records a sequence, actor, timestamp, type, canonical JSON payload,
-previous SHA-256 hash, and SHA-256 hash. The hash covers all preceding event
-fields except the hash itself. `verify` walks that chain in sequence order.
+## Pure domain core
 
-Evidence is written once below `.workstream/evidence/sha256/`. Its filename is
-the SHA-256 of its bytes. The database references the address and byte length.
-Verification checks both values again.
+`src/domain/` holds pure, side-effect-free TypeScript modules. They never import `node:*` modules or adapter code, never throw for expected domain failures, and return `Result<T>` unions instead.
 
-SQLite projections make queue and work views efficient. The event ledger and
-evidence remain the portable record. `export` writes a bundle with canonical
-events and evidence. `import` accepts only an empty local store after it checks
-the manifest, file layout, event chain, and every artifact.
+- `model.ts`: immutable types (`readonly` fields and `readonly T[]` arrays), schema constants, and the fixed limitations list.
+- `canonical.ts`: canonical JSON with code-unit key ordering (`<` comparison, not locale-dependent collation) and SHA-256 hex validation.
+- `decode.ts`: runtime decoders from `unknown` for payloads, events, projects, candidates, observations, and receipts.
+- `work-machine.ts`: the single transition function `applyEvent(state, event)` plus `foldEvents`, `verifyEventChain`, and `hasValidGateEvidence`.
+- `audit.ts`: pure deterministic audit rules (`WSG-01` through `WSG-05`).
+- `receipt.ts`: pure Decision Receipt construction and offline validation.
 
-The GitHub integration seam is a dry-run interface. It has no token input,
-network client, synchronization, or external write in M0 through M2C.
+## One reducer for live commands and import
 
-## M1 local browser boundary
+`WorkstreamStore` (`src/adapters/workstream-store.ts`) wraps `LedgerDatabase` (`src/adapters/sqlite-ledger.ts`). Every live command executes inside a `BEGIN IMMEDIATE` transaction:
 
-`workstream serve` starts a Node.js HTTP server on `127.0.0.1`. It serves
-bundled static HTML, CSS, and JavaScript and exposes a small same-origin local
-JSON API. The API opens the same SQLite store for each request and applies the
-existing domain permission checks before every mutation. Actor IDs identify
-ledger roles. They are not authentication, authorization, or a security
-boundary for a browser client. The local server is for a trusted local machine.
+1. Read current events from SQLite and fold them through `applyEvent` to obtain the authoritative current state.
+2. Build the candidate `LedgerEvent` from `actor`, `clock()` timestamp, sequence `last + 1`, previous hash, and payload. For evidence-bearing commands, the store computes `sha256(content)` and `content.length` itself; callers never pass an unverified hash.
+3. Call `applyEvent(currentState, event)`. If it returns an error, throw before writing evidence files or rows. SQLite rolls back and no file or event is added.
+4. Write new evidence bytes atomically (temporary file with `wx` flag, then `renameSync`). Hash and byte count are computed from the exact bytes.
+5. Insert the event row and rebuild all projection tables from the new `LedgerState` inside the same transaction.
 
-The interface has four views: projects, a work board, work evidence and
-handoffs, and the human approval queue. It can attach local text evidence and
-record the already-admitted Tester or Judge results. It cannot run commands,
-receive credentials, or make a GitHub request. The server exposes only fixed
-static assets and fixed API routes; it does not map browser paths to arbitrary
-filesystem paths.
+`importBundle` validates manifest, exact file set, non-symlink files, `eventsSha256`, event chain hashes, and evidence byte hashes before opening a transaction. It then inserts all events and projections from the pre-folded state inside one transaction and runs `verify()` before commit. `applyEvent` enforces the same actor roles, prior statuses, strict verdict enums, mandate requirements, evidence distinctness, candidate bindings, and terminal gate rules on imported events that it enforces on live commands.
 
-The browser does not make verification authoritative by itself. It is a local
-projection and entry surface for the same ledger. The human gate remains a
-permission-checked ledger event. It is a trusted-local workflow control. It
-does not authorize a merge, publication, release, deployment, GitHub write, or
-another external action.
+## Integrity verification
 
-## M2A Compass projection
+`WorkstreamStore.verify()` checks four things independently:
 
-M2A adds Compass records as append-only ledger events and local SQLite
-projections. A Compass version is immutable after creation. Its named human
-owner can approve it; that owner can later supersede an approved version only
-with a replacement draft in the same project. Principles and non-goals each
-reference project-linked content-addressed evidence.
+1. `verifyEventChain` checks contiguous sequence numbers, `previousSha256` links, and recomputed event hashes.
+2. `foldEvents` runs every event through `applyEvent`. Any domain-impossible state transition in the event table fails verification even if hashes were recomputed.
+3. `readProjectedState()` reads SQLite projection tables and compares their canonical JSON against the folded state. Direct SQL edits to `work_items`, `projects`, `evidence`, or `work_attachments` therefore fail `verify`.
+4. Every registered evidence file is checked for regular-file status (no symlinks), byte length, and SHA-256 digest.
 
-Ideas, assumptions, trade-off cards, decisions, and milestone contracts have
-their own immutable creation events. Reviews and results append a separate
-event instead of overwriting the original record. A later decision names the
-decision it supersedes. Bundle import replays every M2A event after hash and
-evidence verification, so projections never replace the ledger as the source
-of truth.
+The hash chain is unkeyed. A local writer with filesystem and SQLite write access can rewrite events, recomputed hashes, and matching projections for domain-valid alternative histories. Workstream documents this boundary and never claims signatures or non-repudiation.
 
-`VISION.md` is an approved Compass projection. It is generated locally and is
-not parsed as authority. Import accepts only the generated projection form,
-stores the file as project evidence, and creates a new Compass draft whose
-statements reference that source evidence.
+## Read-only HTTP and browser boundary
 
-## M2B Shape, readiness, and outcome projections
+`src/server.ts` serves fixed bundled assets (`index.html`, `app.js`, `styles.css`) and JSON GET endpoints over `127.0.0.1` only. The server has no mutation route at all:
 
-M2B adds Shape briefs, launch-readiness records, and outcome reviews as local
-SQLite projections. `shape.created`, `shape.approved`,
-`launch-readiness.created`, `launch-readiness.authorized`,
-`outcome-review.created`, and `outcome-review.recorded` are append-only ledger
-events. Bundle import replays them only after it has verified the manifest,
-event chain, and evidence bytes.
+- Only `GET` is accepted. Other methods return `405` with `Allow: GET` before touching the store.
+- `Host` must equal `127.0.0.1:<localPort>` or `localhost:<localPort>`. Mismatches return `403`, which blocks DNS-rebinding requests.
+- A present `Origin` header must be `http://127.0.0.1:<localPort>` or `http://localhost:<localPort>`, and `Sec-Fetch-Site: cross-site` is rejected with `403`.
+- The server never reads request bodies and emits no `Access-Control-Allow-Origin` header.
+- Every response carries `Content-Security-Policy` (`default-src 'self'`, `form-action 'none'`, `frame-ancestors 'none'`, `script-src 'self'`, `style-src 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
 
-A Shape brief is linked to a human-selected idea, its evidence, and its stated
-assumptions. It stores explicit scope controls and a named human owner. A
-launch-readiness record is linked to an approved Shape brief and stores only
-local evidence and declarations. Its `authorized` projection is deliberately
-not connected to a remote adapter or command runner. Outcome review copies the
-Shape success criteria to an immutable expected-measure field before any result
-is recorded.
-
-The loopback browser uses fixed local API routes for the new records and the
-same domain checks as the CLI. It has no route that can execute a launch,
-command, deployment, publication, GitHub write, or remote synchronization.
-
-## M2C Decision Audit and Handoff Pack
-
-M2C introduces only derived projections over the same local ledger. Decision
-Audit reads project-local Compass, Shape, launch, outcome, work-gate, and
-evidence projections and returns a canonically ordered finding list. It does
-not append an event, modify a record, or decide a human gate.
-
-Handoff Pack serializes the current project projection as canonical JSON and
-Markdown. The pack includes the event-chain hash, current ledger verification
-result, audit findings, and only evidence hashes and byte metadata. Its
-`packSha256` is calculated over the canonical content without the hash field.
-Verification recomputes that value and rejects a pack whose event-chain hash
-does not equal the current local ledger. Raw evidence bytes remain only in the
-content-addressed local evidence store and portable bundle export.
+The browser UI (`src/ui/`) renders only via DOM `textContent` and node creation (no `innerHTML`). It provides project/status filters, work detail, and audit views. Human writes go through the CLI.

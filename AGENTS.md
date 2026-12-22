@@ -1,49 +1,27 @@
 # Agent operating rules
 
-This repository records controlled work. Agents work only within a human
-mandate and an assigned work item.
+This repository records a local human gate loop. Agents work only within an explicit human mandate and a work item scope.
 
 ## Required sequence
 
-1. A human creates the project, work item, and mandate.
-2. An Architect agent claims ready work and attaches implementation evidence.
-3. An Independent Tester records package-level test evidence.
-4. An LLM Judge records one evidence-based verdict.
-5. A human accepts, rejects, or stops the work.
+1. A human initializes the store, creates the project and work item (with a candidate commit), and issues a mandate file.
+2. An `architect-agent` claims `ready` work that already has a mandate. An architect cannot claim work without a mandate or another architect's work.
+3. An `independent-tester` records package or change test evidence. Mandate bytes cannot serve as test evidence.
+4. An `llm-judge` records a Judge verdict after a `PASS` on the current candidate. Judge evidence must differ from mandate and test evidence.
+5. A human records `accept`, `reject`, or `stop` with `gate decide`. Terminal states (`accepted`, `rejected`, `stopped`) never change again.
 
-## Prohibited agent actions
+A candidate update clears current test and Judge observations and returns the item to rework. Re-run tests and the Judge for the new candidate before asking for acceptance.
 
-An agent must not self-approve work. An agent must not claim blocked work.
-M0 through M2B have no agent path for merge, tag, publication, release, deployment,
-user invitation, credential change, or permission change. M1's browser server
-binds to loopback only and has no GitHub synchronization path. Actor IDs sent
-to the local API identify ledger roles only; they are not authentication.
+## Prohibited actions
 
-Do not treat a ledger event as proof beyond its attached evidence. Preserve
-the local evidence bytes and use `workstream verify` before handoff.
+An agent must not self-approve work, record a human gate, or issue a mandate. Agents must not add merge, tag, publish, release, deploy, GitHub write, credential, permission, command-execution, or network-sync features to the runtime. The browser server is read-only (`GET` on loopback) and must stay read-only.
 
-## Compass and Skeptic role
+Actor IDs are ledger role labels, not authentication. An event is not proof beyond its attached evidence bytes and candidate binding. Preserve evidence bytes and run `workstream verify` before handoff. Use `workstream receipt verify` to check an exported Decision Receipt offline.
 
-Compass direction is local ledger data. A named human owner approves or
-supersedes a Compass version. Principles and non-goals require linked evidence.
-`VISION.md` is generated from an approved version; imported vision text creates
-a new draft with source evidence.
+## Scope boundary
 
-A `skeptic-agent` may create local direction records, but cannot claim work,
-record tests, record Judge results, or decide a gate. It cannot approve Compass
-versions, Shape briefs, or launch-readiness records. A decision is not evidence
-and does not authorize an external action.
-
-## Shape and launch readiness
-
-M2B Shape briefs, readiness records, and outcome reviews are local ledger data.
-Only the named human owner approves a Shape brief or records launch-readiness
-authorization. That authorization is evidence of a trusted-local workflow
-decision only. It never permits a merge, tag, publication, release, deployment,
-GitHub write, command execution, or another external action.
+The human owner narrowed Workstream to the human gate ledger. Do not reintroduce Compass, `VISION.md`, Shape, Launch Readiness, Outcome Review, or an M3 milestone without a new explicit human mandate. See `docs/scope-decision.md`.
 
 ## Policy and workflow changes
 
-Review changes to `.workstream` policy and automation with the same care as a
-continuous-integration workflow. Do not execute unreviewed commands or accept
-evidence from an untrusted source.
+Review changes to `.workstream` policy, bundle schemas, the domain transition function, and CI workflows with the same care as a continuous-integration workflow. Live commands and bundle import must both validate through the pure `applyEvent` reducer in `src/domain/work-machine.ts`. Never bypass the reducer during replay.

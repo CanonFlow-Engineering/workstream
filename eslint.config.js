@@ -16,12 +16,16 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/ui/**/*.js"],
+    files: ["src/ui/**/*.js", "scripts/**/*.mjs", "verification/**/*.mjs"],
     languageOptions: {
       globals: {
         document: "readonly",
         fetch: "readonly",
-        FormData: "readonly",
+        URLSearchParams: "readonly",
+        process: "readonly",
+        console: "readonly",
+        Buffer: "readonly",
+        setTimeout: "readonly",
       },
     },
   },

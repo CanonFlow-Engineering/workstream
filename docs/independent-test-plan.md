@@ -1,38 +1,24 @@
 # Independent test plan
 
-The Independent Tester works from the packed npm artifact in a new temporary
-consumer directory. It must not import `src/`, private helpers, Architect test
-utilities, or candidate hash functions.
+The Independent Tester verifies the packed npm tarball in a new temporary consumer directory. The suite (`verification/independent/installed-package.test.mjs`) imports no candidate `src/`, private helper, or candidate hash function. It implements its own canonical JSON and SHA-256 check using Node `crypto`.
 
-The tester checks SQLite persistence after restart, transaction rollback,
-denied-command non-mutation, event ordering, event-chain verification, actor
-permissions, evidence mutation detection, and export/import equivalence.
+Run through the repository script after `npm ci`:
 
-The tester also changes event bytes, manifest bytes, artifact bytes, schema
-values, and archive paths. Each changed bundle must be rejected. It runs the
-installed CLI offline and records the command, expected result, actual result,
-evidence path, and SHA-256 digest.
+```sh
+npm run build
+npm run test:independent
+```
 
-For M1, the tester starts the installed local server on `127.0.0.1` and checks
-the health response and bundled browser assets. It must confirm that the
-response declares local-only, dry-run GitHub integration. It must not make a
-remote network request or use credentials.
+The runner packs the tarball with the pinned toolchain, runs the independent suite under the pinned Node 24 binary (`node_modules/node/bin/node`), and deletes its temporary workspace afterward.
 
-For M2A, the tester creates evidence-linked Compass drafts, checks named-owner
-approval and supersession, and verifies that a generated `VISION.md` imports as
-a new source-evidenced draft. It also tests idea expiry, assumption results,
-immutable decision supersession, milestone validation, and Skeptic denials for
-work claim, work evidence, test, Judge, and gate actions. Export/import must
-replay every Compass projection and reject any altered Compass evidence.
+The independent suite checks:
 
-For M2B, the tester uses only the installed CLI to create a human-selected idea,
-Shape brief, readiness record, and outcome review. It checks owner-only Shape
-approval, non-human readiness denial, required readiness fields, preservation
-of the original expected measure, and verified export/import replay. The tester
-must confirm that local readiness authorization reports only local ledger state
-and cannot initiate an external effect.
+1. Tarball metadata: package name, Apache-2.0 license, zero runtime dependencies, absence of `src/`, `tests/`, and `verification/` in the installed tree, and exact public export names.
+2. Offline installation: `npm install --offline --ignore-scripts` from the tarball into a fresh consumer directory.
+3. Core loop on installed package API: claim without mandate denied, mandate bytes rejected as test evidence, test bytes rejected as Judge evidence, human gate required, accepted terminal, persistence after close and reopen.
+4. Independent chain verification: direct read of SQLite `events` rows and independent recomputation of each canonical event hash and `previousSha256` link. Evidence byte mutation makes installed CLI `verify` exit `1` and package `verify()` report invalid; restoring original bytes restores `valid`.
+5. CLI bundle round-trip and manifest digest tamper rejection on import.
+6. Decision Receipt export and `receipt verify` after deleting the source `.workstream` directory entirely, with receipt tamper rejection and no database creation in an unrelated `--root`.
+7. Installed `serve` subprocess: loopback readiness, Content Security Policy and `nosniff` headers, non-GET `405`, foreign `Origin` `403`, spoofed `Host` `403`, and unchanged event count and work status after write attempts.
 
-For M2C, the tester reads deterministic audit findings and exports a redacted
-Handoff Pack. It checks stable audit ordering, project and event-chain binding,
-pack SHA-256 verification, stale-projection rejection, and the absence of raw
-evidence bytes. The tester does not invoke a remote action.
+Separately, source-level tests (`tests/workstream.test.ts`) cover pure reducer BFS exploration across 560 reachable states, forged bundle construction with valid recomputed hashes, SQL projection tamper, candidate reset, and cross-origin HTTP header combinations. They complement but never replace the installed-tarball checks.

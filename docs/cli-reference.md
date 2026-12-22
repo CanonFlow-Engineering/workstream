@@ -1,76 +1,47 @@
 # CLI reference
 
-`src/cli-help.md` is the canonical Markdown help source. The CLI reads that
-file at runtime. The build copies it into the packed `dist/` directory. The
-help-drift regression test requires `workstream --help` to match it exactly.
+`src/cli-help.md` is the canonical help source. The CLI reads that file at runtime, and the build copies it into `dist/`. A regression test asserts `workstream --help` matches the file byte for byte.
 
-## State commands
+## General flags
 
-Use `init`, `project create`, `work create`, `mandate issue`, and `work claim`
-to establish a mandated work item. The actor flag is required for state changes.
+- `--root <path>` selects the directory containing `.workstream` (default `.`).
+- `--actor <kind:id>` supplies a ledger role label (`human`, `architect-agent`, `independent-tester`, `llm-judge`).
+- `--port <n>` selects the loopback HTTP port for `serve` (default `3210`).
+- `--artifact <sha256>` attaches an artifact digest to a candidate on `work create` or `candidate update`.
+- `--project <id>` filters `work list` and `audit`.
+- `--status <status>` filters `work list`.
 
-## Evidence commands
+## Ledger setup and mandate loop
 
-Use `evidence attach`, `handoff create`, `test record`, `judge record`, and
-`gate decide` to record the controlled loop. Test and Judge commands require
-the SHA-256 from an attached evidence object.
+- `init` records `workstream.initialized` on an empty store. Human only.
+- `project create` adds a human-owned project.
+- `work create <project-id> <work-id> <title> <repository> <commit>` adds `ready` work bound to a candidate. `--artifact` is optional.
+- `mandate issue <work-id> <file>` stores mandate bytes as content-addressed evidence on `ready` work.
+- `work claim <work-id>` lets an `architect-agent` claim mandated `ready` work.
+- `candidate update <work-id> <repository> <commit>` updates the candidate on non-terminal work and clears current test and Judge observations. Allowed for a human or the claiming architect.
 
-## Inspection commands
+## Evidence and gate commands
 
-Use `verify`, `work show`, `work queue`, `work blocked`, and `activity` to
-inspect local state. Use `export` and `import` to move a verified bundle.
+- `evidence attach <work-id> <kind> <file>` attaches supporting evidence bytes to non-terminal work. Architects can attach only to work they claimed.
+- `test record <work-id> <PASS|FAIL|BLOCKED> <evidence-file>` reads bytes from the file and records an `independent-tester` observation. File content must not equal mandate bytes.
+- `judge record <work-id> <Pass|Fail|Inconclusive|ToolFailure> <evidence-file>` records an `llm-judge` observation after a current `PASS`. File content must differ from mandate and test evidence.
+- `gate decide <work-id> <accept|reject|stop>` lets a human record a terminal decision. `accept` requires full matching evidence; `reject` and `stop` work from any non-terminal status.
 
-## Decision Audit and Handoff Pack
+## Inspection and integrity
 
-Use `audit <project-id>` to read deterministic `WSA-A01` through `WSA-A10`
-findings from the current local project projection. It does not append an event
-or change a record. Each result identifies a severity, local subject, cause,
-and next local action.
+- `work show <work-id>` prints one work item and its evidence references.
+- `work list` and `work queue` list work items (`queue` lists `ready` items).
+- `activity [work-id]` prints ledger events, optionally filtered to one `workId` payload field.
+- `audit` prints deterministic `WSG-01` to `WSG-05` findings.
+- `verify` prints a `VerificationReport` and exits `0` only when chain, domain fold, projection comparison, and evidence files all pass; otherwise it exits `1`.
 
-Use `handoff export <project-id> <directory>` to create a redacted JSON and
-Markdown pack for manual attachment elsewhere. The pack includes its own
-SHA-256 and the current event-chain hash; evidence bytes are excluded. Use
-`handoff verify <project-id> <handoff-json>` to reject a changed pack or one
-that no longer binds to the current local ledger.
+## Bundles and receipts
 
-## Compass commands
+- `export <dir>` writes a full `workstream-bundle/0.2` directory into a new or empty target.
+- `import <dir>` validates and imports a full bundle into an empty `--root` store.
+- `receipt export <work-id> <dir>` writes a standalone `workstream-decision/0.1` bundle for terminal work into a new or empty directory. No `--actor` is required because export only reads state and adds no ledger event.
+- `receipt verify <dir>` verifies a receipt bundle offline without opening `--root` state.
 
-Use `compass evidence` to attach a human-provided local source to a project
-before creating a Compass draft. `compass create`, `compass approve`, and
-`compass supersede` manage human-owned Compass versions. Use `vision export`
-only after approval; `vision import` creates a new draft and attaches the
-imported projection as local source evidence.
+## Read-only server
 
-The `idea`, `assumption`, `tradeoff`, `decision`, and `milestone` commands use
-explicit JSON records for bounded structured direction data. They do not call a
-remote service or execute a command. `skeptic-agent:<id>` is accepted as a
-local actor label but is denied work claims, test recording, Judge recording,
-and gate decisions.
-
-## Shape, readiness, and outcome commands
-
-Use `shape create` with an explicit JSON record after a human has marked its
-selected idea `shaped`. Only the Shape brief's named human owner can use
-`shape approve`. The record must include its evidence links, stated
-assumptions, scope controls, and measurable success criteria.
-
-Use `launch create` to prepare a local readiness record for an approved Shape
-brief. `launch authorize` records the named human owner's local workflow
-authorization. It does not execute a launch, run a command, write to GitHub,
-or create a remote effect.
-
-Use `outcome create` to copy a Shape brief's success criteria into an immutable
-expected measure. A human uses `outcome record` to record an observed result,
-changed assumption, and `keep`, `change`, or `stop` decision.
-
-## Local browser command
-
-Use `serve [path] [--port 3210]` to start the M1 browser interface. It binds
-only to `127.0.0.1` and serves bundled local assets. Its API applies the same
-actor and state permission checks as the CLI. It has no remote GitHub client,
-credential input, command execution route, or two-way synchronization.
-
-Actor IDs supplied to the local API are ledger role labels, not authentication.
-The browser gate is a trusted-local workflow control only. It does not
-authorize a merge, publication, release, deployment, GitHub write, or another
-external action.
+`serve` starts the loopback HTTP server on `127.0.0.1`. It serves static assets and read-only JSON GET endpoints only. It supports no browser form submission or API writes. Press Ctrl+C (SIGINT) to stop it cleanly.

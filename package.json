@@ -1,7 +1,7 @@
 {
   "name": "@canonflow/workstream",
   "version": "0.0.0",
-  "description": "A local-first evidence ledger for controlled human-and-agent work loops.",
+  "description": "A local-first human gate ledger and offline Decision Receipt verifier.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -32,9 +32,10 @@
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
     "test": "node_modules/node/bin/node --import tsx --test tests/**/*.test.ts",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:independent",
     "assay:typescript": "\"$npm_node_execpath\" scripts/run-typescript-assay.mjs",
-    "assay:ste": "\"$npm_node_execpath\" scripts/run-ste-assay.mjs"
+    "assay:ste": "\"$npm_node_execpath\" scripts/run-ste-assay.mjs",
+    "test:independent": "node scripts/run-independent-tests.mjs"
   },
   "repository": {
     "type": "git",

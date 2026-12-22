@@ -1,22 +1,21 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { canonicalJson } from "./adapters/canonical.js";
 import { parseActor, WorkstreamStore } from "./adapters/workstream-store.js";
+import { verifyDecisionReceiptDirectory } from "./adapters/receipt-bundle.js";
 import { startLocalServer } from "./server.js";
+import {
+  candidateFromUnknown,
+  gateDecisionFromUnknown,
+  judgeVerdictFromUnknown,
+  testVerdictFromUnknown,
+} from "./domain/decode.js";
 import type {
   Actor,
-  AssumptionConfidence,
-  AssumptionInput,
-  CompassDraftInput,
-  CompassStatement,
-  DecisionOutcome,
+  Candidate,
   GateDecision,
   JudgeVerdict,
-  LaunchReadinessInput,
-  MilestoneContractInput,
-  OutcomeDecision,
-  ShapeBriefInput,
+  Result,
   TestVerdict,
 } from "./domain/model.js";
 
@@ -24,46 +23,67 @@ const help = readFileSync(new URL("./cli-help.md", import.meta.url), "utf8");
 
 interface ParsedArguments {
   readonly positional: readonly string[];
-  readonly port: number;
   readonly root: string;
+  readonly port: number;
   readonly actor: Actor | null;
+  readonly artifact: string | null;
+  readonly project: string | null;
+  readonly status: string | null;
 }
 
+const unwrap = <T>(result: Result<T>): T => {
+  if (result.kind === "error") throw new Error(result.message);
+  return result.value;
+};
+
 const optionValue = (
-  arguments_: readonly string[],
+  args: readonly string[],
   option: string,
 ): string | null => {
-  const index = arguments_.indexOf(option);
-  if (index < 0) {
-    return null;
-  }
-  const value = arguments_[index + 1];
+  const index = args.indexOf(option);
+  if (index < 0) return null;
+  const value = args[index + 1];
   if (value === undefined || value.startsWith("--")) {
     throw new Error(`${option} requires a value.`);
   }
   return value;
 };
 
-const parseArguments = (arguments_: readonly string[]): ParsedArguments => {
-  const root = optionValue(arguments_, "--root") ?? ".";
-  const portValue = optionValue(arguments_, "--port");
-  const actorValue = optionValue(arguments_, "--actor");
+const parseArguments = (args: readonly string[]): ParsedArguments => {
+  const valueOptions = [
+    "--root",
+    "--actor",
+    "--port",
+    "--artifact",
+    "--project",
+    "--status",
+  ];
   const positional: string[] = [];
-  for (let index = 0; index < arguments_.length; index += 1) {
-    const item = arguments_[index];
-    if (item === "--root" || item === "--actor" || item === "--port") {
+  for (let index = 0; index < args.length; index += 1) {
+    const item = args[index];
+    if (item === undefined) continue;
+    if (valueOptions.includes(item)) {
+      optionValue(args, item);
       index += 1;
       continue;
     }
-    if (item !== undefined) {
-      positional.push(item);
+    if (item.startsWith("--")) {
+      throw new Error(`Unknown option ${item}.`);
     }
+    positional.push(item);
   }
+  const root = optionValue(args, "--root") ?? ".";
+  const portText = optionValue(args, "--port");
+  const port = portText === null ? 3210 : Number(portText);
+  const actorText = optionValue(args, "--actor");
   return {
     positional,
-    port: portValue === null ? 3210 : Number(portValue),
     root: resolve(root),
-    actor: actorValue === null ? null : parseActor(actorValue),
+    port,
+    actor: actorText === null ? null : parseActor(actorText),
+    artifact: optionValue(args, "--artifact"),
+    project: optionValue(args, "--project"),
+    status: optionValue(args, "--status"),
   };
 };
 
@@ -74,714 +94,276 @@ const requireActor = (actor: Actor | null): Actor => {
   return actor;
 };
 
-const requireArgument = (
-  arguments_: readonly string[],
+const arg = (
+  positional: readonly string[],
   index: number,
-  name: string,
+  label: string,
 ): string => {
-  const value = arguments_[index];
+  const value = positional[index];
   if (value === undefined || value.length === 0) {
-    throw new Error(`${name} is required.`);
+    throw new Error(`${label} is required.`);
   }
   return value;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
+const candidateInput = (
+  repository: string,
+  commit: string,
+  artifact: string | null,
+): Candidate =>
+  unwrap(
+    candidateFromUnknown({ repository, commit, artifactSha256: artifact }),
+  );
 
-const readInput = (path: string): Record<string, unknown> => {
-  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-  if (!isRecord(parsed)) {
-    throw new Error("Input JSON must be an object.");
-  }
-  return parsed;
+const printJson = (value: unknown): void => {
+  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 };
 
-const inputText = (input: Record<string, unknown>, key: string): string => {
-  const value = input[key];
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`Input ${key} must be non-empty text.`);
-  }
-  return value;
-};
-
-const inputStringList = (
-  input: Record<string, unknown>,
-  key: string,
-): readonly string[] => {
-  const value = input[key];
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new Error(`Input ${key} must be a non-empty text list.`);
-  }
-  const strings: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string" || item.length === 0) {
-      throw new Error(`Input ${key} must be a non-empty text list.`);
-    }
-    strings.push(item);
-  }
-  return strings;
-};
-
-const inputStatements = (
-  input: Record<string, unknown>,
-  key: string,
-): readonly CompassStatement[] => {
-  const value = input[key];
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new Error(`Input ${key} must be a non-empty statement list.`);
-  }
-  const statements: CompassStatement[] = [];
-  for (const item of value) {
-    if (!isRecord(item)) {
-      throw new Error(`Input ${key} has an invalid statement.`);
-    }
-    statements.push({
-      evidenceHash: inputText(item, "evidenceHash"),
-      id: inputText(item, "id"),
-      text: inputText(item, "text"),
-    });
-  }
-  return statements;
-};
-
-const compassInput = (input: Record<string, unknown>): CompassDraftInput => ({
-  nonGoals: inputStatements(input, "nonGoals"),
-  owner: inputText(input, "owner"),
-  principles: inputStatements(input, "principles"),
-  title: inputText(input, "title"),
-});
-
-const assumptionInput = (input: Record<string, unknown>): AssumptionInput => {
-  const confidence = inputText(input, "confidence");
-  if (
-    confidence !== "low" &&
-    confidence !== "medium" &&
-    confidence !== "high"
-  ) {
-    throw new Error("Input confidence is invalid.");
-  }
-  return {
-    confidence: confidence satisfies AssumptionConfidence,
-    expiresAt: inputText(input, "expiresAt"),
-    owner: inputText(input, "owner"),
-    statement: inputText(input, "statement"),
-    testMethod: inputText(input, "testMethod"),
-  };
-};
-
-const milestoneInput = (
-  input: Record<string, unknown>,
-): MilestoneContractInput => ({
-  acceptanceTests: inputStringList(input, "acceptanceTests"),
-  evidenceRequired: inputStringList(input, "evidenceRequired"),
-  humanGate: inputText(input, "humanGate"),
-  nonGoals: inputStringList(input, "nonGoals"),
-  risks: inputStringList(input, "risks"),
-  rollbackCondition: inputText(input, "rollbackCondition"),
-  smallestUsefulResult: inputText(input, "smallestUsefulResult"),
-  userProblem: inputText(input, "userProblem"),
-});
-
-const shapeBriefInput = (input: Record<string, unknown>): ShapeBriefInput => ({
-  assumptionIds: inputStringList(input, "assumptionIds"),
-  desiredOutcome: inputText(input, "desiredOutcome"),
-  effortLimit: inputText(input, "effortLimit"),
-  evidenceHashes: inputStringList(input, "evidenceHashes"),
-  ideaId: inputText(input, "ideaId"),
-  nonGoals: inputStringList(input, "nonGoals"),
-  openQuestions: inputStringList(input, "openQuestions"),
-  owner: inputText(input, "owner"),
-  rabbitHoles: inputStringList(input, "rabbitHoles"),
-  risks: inputStringList(input, "risks"),
-  scopeExpansionPaths: inputStringList(input, "scopeExpansionPaths"),
-  solutionOutline: inputText(input, "solutionOutline"),
-  successCriteria: inputStringList(input, "successCriteria"),
-  targetUser: inputText(input, "targetUser"),
-  userJourney: inputText(input, "userJourney"),
-  userProblem: inputText(input, "userProblem"),
-});
-
-const launchReadinessInput = (
-  input: Record<string, unknown>,
-): LaunchReadinessInput => ({
-  candidateEvidenceHash: inputText(input, "candidateEvidenceHash"),
-  changeNote: inputText(input, "changeNote"),
-  knownLimits: inputStringList(input, "knownLimits"),
-  owner: inputText(input, "owner"),
-  privacySecurityDeclaration: inputText(input, "privacySecurityDeclaration"),
-  releaseChecklist: inputStringList(input, "releaseChecklist"),
-  rollbackProcedure: inputText(input, "rollbackProcedure"),
-  shapeBriefId: inputText(input, "shapeBriefId"),
-  supportOwner: inputText(input, "supportOwner"),
-  verificationEvidenceHashes: inputStringList(
-    input,
-    "verificationEvidenceHashes",
-  ),
-});
-
-const testVerdicts = ["PASS", "FAIL", "BLOCKED"];
-const judgeVerdicts = ["Pass", "Fail", "Inconclusive", "ToolFailure"];
-const gateDecisions = ["accept", "reject", "stop"];
-
-const isTestVerdict = (value: string): value is TestVerdict =>
-  testVerdicts.some((item) => item === value);
-const isJudgeVerdict = (value: string): value is JudgeVerdict =>
-  judgeVerdicts.some((item) => item === value);
-const isGateDecision = (value: string): value is GateDecision =>
-  gateDecisions.some((item) => item === value);
-
-const emit = (value: unknown): void => {
-  process.stdout.write(`${canonicalJson(value)}\n`);
-};
-
-const withStore = (
+const runWithStore = (
   root: string,
-  action: (store: WorkstreamStore) => unknown,
+  action: (store: WorkstreamStore) => void,
 ): void => {
   const store = new WorkstreamStore(root);
   try {
-    emit(action(store));
+    action(store);
   } finally {
     store.close();
   }
 };
 
-const main = (): number => {
-  const raw = process.argv.slice(2);
-  if (raw.length === 0 || raw[0] === "--help" || raw[0] === "-h") {
+const execute = (args: readonly string[]): void => {
+  if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
     process.stdout.write(help);
-    return 0;
+    return;
   }
-  const parsed = parseArguments(raw);
-  const [command, subcommand, ...arguments_] = parsed.positional;
-  if (command === "init") {
-    const root = subcommand === undefined ? parsed.root : resolve(subcommand);
-    withStore(root, (store) => ({
-      event: store.initialize(requireActor(parsed.actor)),
-      root,
-    }));
-    return 0;
-  }
+  const parsed = parseArguments(args);
+  const pos = parsed.positional;
+  const command = arg(pos, 0, "command");
+
   if (command === "serve") {
-    const root = subcommand === undefined ? parsed.root : resolve(subcommand);
-    startLocalServer(root, parsed.port, (address) =>
-      emit({
-        address,
-        githubIntegration: "dry-run-only",
-        mode: "local-browser",
-        root,
-      }),
+    const server = startLocalServer(parsed.root, parsed.port, (address) => {
+      process.stdout.write(`Workstream read-only board: ${address}\n`);
+    });
+    process.on("SIGINT", () => {
+      server.close(() => {
+        process.exitCode = 0;
+      });
+    });
+    return;
+  }
+
+  if (command === "receipt" && pos[1] === "verify") {
+    const result = verifyDecisionReceiptDirectory(
+      arg(pos, 2, "receipt directory"),
     );
-    return 0;
-  }
-  if (command === "compass" && subcommand === "evidence") {
-    withStore(parsed.root, (store) => ({
-      evidence: store.attachProjectEvidence(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Project id"),
-        requireArgument(arguments_, 1, "Evidence kind"),
-        readFileSync(requireArgument(arguments_, 2, "Evidence file")),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "compass" && subcommand === "create") {
-    withStore(parsed.root, (store) => ({
-      compass: store.createCompass(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 1, "Compass id"),
-        requireArgument(arguments_, 0, "Project id"),
-        compassInput(
-          readInput(requireArgument(arguments_, 2, "Compass JSON file")),
-        ),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "compass" && subcommand === "approve") {
-    withStore(parsed.root, (store) => ({
-      compass: store.approveCompass(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Compass id"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "compass" && subcommand === "supersede") {
-    withStore(parsed.root, (store) => ({
-      compass: store.supersedeCompass(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Current Compass id"),
-        requireArgument(arguments_, 1, "Replacement Compass id"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "vision" && subcommand === "export") {
-    withStore(parsed.root, (store) => ({
-      vision: store.exportVision(
-        requireArgument(arguments_, 0, "Project id"),
-        requireArgument(arguments_, 1, "VISION.md destination"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "vision" && subcommand === "import") {
-    withStore(parsed.root, (store) => ({
-      compass: store.importVision(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 1, "Compass id"),
-        requireArgument(arguments_, 0, "Project id"),
-        requireArgument(arguments_, 2, "VISION.md source"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "idea" && subcommand === "create") {
-    withStore(parsed.root, (store) => {
-      const input = readInput(requireArgument(arguments_, 2, "Idea JSON file"));
-      return {
-        idea: store.createIdea(
-          requireActor(parsed.actor),
-          requireArgument(arguments_, 1, "Idea id"),
-          requireArgument(arguments_, 0, "Project id"),
-          {
-            affectedUser: inputText(input, "affectedUser"),
-            assumption: inputText(input, "assumption"),
-            costEstimate: inputText(input, "costEstimate"),
-            evidenceHash: inputText(input, "evidenceHash"),
-            expectedResult: inputText(input, "expectedResult"),
-            expiresAt: inputText(input, "expiresAt"),
-            problem: inputText(input, "problem"),
-            rejectionReason: inputText(input, "rejectionReason"),
-            risk: inputText(input, "risk"),
-          },
-        ),
-      };
-    });
-    return 0;
-  }
-  if (command === "idea" && subcommand === "review") {
-    const status = requireArgument(arguments_, 1, "Idea status");
-    if (status !== "shaped" && status !== "rejected" && status !== "deferred") {
-      throw new Error("Idea status must be shaped, rejected, or deferred.");
+    if (result.kind === "ok") {
+      printJson({
+        valid: true,
+        workId: result.value.work.id,
+        status: result.value.work.status,
+        decision: result.value.work.gateDecision?.decision ?? null,
+        candidate: result.value.work.candidate,
+        receiptSha256: result.value.receiptSha256,
+      });
+      return;
     }
-    withStore(parsed.root, (store) => ({
-      idea: store.reviewIdea(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Idea id"),
-        status,
-      ),
-    }));
-    return 0;
+    printJson({ valid: false, errors: [result.message] });
+    process.exitCode = 1;
+    return;
   }
-  if (command === "assumption" && subcommand === "create") {
-    withStore(parsed.root, (store) => ({
-      assumption: store.createAssumption(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 1, "Assumption id"),
-        requireArgument(arguments_, 0, "Project id"),
-        assumptionInput(
-          readInput(requireArgument(arguments_, 2, "Assumption JSON file")),
-        ),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "assumption" && subcommand === "result") {
-    const result = requireArgument(arguments_, 1, "Assumption result");
-    if (result !== "validated" && result !== "invalidated") {
-      throw new Error("Assumption result must be validated or invalidated.");
-    }
-    withStore(parsed.root, (store) => ({
-      assumption: store.recordAssumptionResult(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Assumption id"),
-        result,
-        requireArgument(arguments_, 2, "Evidence SHA-256"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "tradeoff" && subcommand === "create") {
-    withStore(parsed.root, (store) => {
-      const input = readInput(
-        requireArgument(arguments_, 2, "Trade-off JSON file"),
-      );
-      return {
-        tradeoff: store.createTradeoff(
-          requireActor(parsed.actor),
-          requireArgument(arguments_, 1, "Trade-off id"),
-          requireArgument(arguments_, 0, "Project id"),
-          inputText(input, "question"),
-          inputText(input, "yesCase"),
-          inputText(input, "noCase"),
-          inputText(input, "evidenceHash"),
-        ),
-      };
-    });
-    return 0;
-  }
-  if (command === "tradeoff" && subcommand === "decide") {
-    const decision = requireArgument(arguments_, 1, "Trade-off decision");
-    if (
-      decision !== "accept" &&
-      decision !== "reject" &&
-      decision !== "defer"
-    ) {
-      throw new Error("Trade-off decision must be accept, reject, or defer.");
-    }
-    withStore(parsed.root, (store) => ({
-      tradeoff: store.decideTradeoff(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Trade-off id"),
-        decision,
-        requireArgument(arguments_, 2, "Decision reason"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "decision" && subcommand === "record") {
-    withStore(parsed.root, (store) => {
-      const input = readInput(
-        requireArgument(arguments_, 2, "Decision JSON file"),
-      );
-      const outcome = inputText(input, "outcome");
-      if (
-        outcome !== "accept" &&
-        outcome !== "reject" &&
-        outcome !== "defer" &&
-        outcome !== "stop"
-      ) {
-        throw new Error("Decision outcome is invalid.");
+
+  runWithStore(parsed.root, (store) => {
+    switch (command) {
+      case "init": {
+        printJson(store.initialize(requireActor(parsed.actor)));
+        return;
       }
-      const supersedes = input.supersedesDecisionId;
-      if (
-        supersedes !== undefined &&
-        supersedes !== null &&
-        typeof supersedes !== "string"
-      ) {
-        throw new Error("Decision supersedesDecisionId must be text or null.");
-      }
-      return {
-        decision: store.recordDecision(
-          requireActor(parsed.actor),
-          requireArgument(arguments_, 1, "Decision id"),
-          requireArgument(arguments_, 0, "Project id"),
-          inputText(input, "subject"),
-          outcome satisfies DecisionOutcome,
-          inputText(input, "reason"),
-          inputText(input, "evidenceHash"),
-          supersedes ?? null,
-        ),
-      };
-    });
-    return 0;
-  }
-  if (command === "milestone" && subcommand === "create") {
-    withStore(parsed.root, (store) => ({
-      milestone: store.createMilestone(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 1, "Milestone id"),
-        requireArgument(arguments_, 0, "Project id"),
-        milestoneInput(
-          readInput(requireArgument(arguments_, 2, "Milestone JSON file")),
-        ),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "shape" && subcommand === "create") {
-    withStore(parsed.root, (store) => ({
-      shapeBrief: store.createShapeBrief(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 1, "Shape brief id"),
-        requireArgument(arguments_, 0, "Project id"),
-        shapeBriefInput(
-          readInput(requireArgument(arguments_, 2, "Shape brief JSON file")),
-        ),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "shape" && subcommand === "approve") {
-    withStore(parsed.root, (store) => ({
-      shapeBrief: store.approveShapeBrief(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Shape brief id"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "launch" && subcommand === "create") {
-    withStore(parsed.root, (store) => ({
-      launchReadiness: store.createLaunchReadiness(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 1, "Launch readiness id"),
-        requireArgument(arguments_, 0, "Project id"),
-        launchReadinessInput(
-          readInput(
-            requireArgument(arguments_, 2, "Launch readiness JSON file"),
+      case "project": {
+        if (pos[1] !== "create") throw new Error("Use project create.");
+        printJson(
+          store.createProject(
+            requireActor(parsed.actor),
+            arg(pos, 2, "project-id"),
+            arg(pos, 3, "name"),
+            pos[4] ?? "",
           ),
-        ),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "launch" && subcommand === "authorize") {
-    withStore(parsed.root, (store) => ({
-      launchReadiness: store.authorizeLaunchReadiness(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Launch readiness id"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "outcome" && subcommand === "create") {
-    withStore(parsed.root, (store) => ({
-      outcomeReview: store.createOutcomeReview(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 1, "Outcome review id"),
-        requireArgument(arguments_, 0, "Project id"),
-        requireArgument(arguments_, 2, "Shape brief id"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "outcome" && subcommand === "record") {
-    withStore(parsed.root, (store) => {
-      const input = readInput(
-        requireArgument(arguments_, 1, "Outcome review JSON file"),
-      );
-      const decision = inputText(input, "decision");
-      if (decision !== "keep" && decision !== "change" && decision !== "stop") {
-        throw new Error(
-          "Outcome review decision must be keep, change, or stop.",
         );
+        return;
       }
-      return {
-        outcomeReview: store.recordOutcomeReview(
-          requireActor(parsed.actor),
-          requireArgument(arguments_, 0, "Outcome review id"),
-          inputText(input, "observedResult"),
-          inputText(input, "changedAssumption"),
-          decision satisfies OutcomeDecision,
-        ),
-      };
-    });
-    return 0;
-  }
-  if (command === "audit") {
-    withStore(parsed.root, (store) => ({
-      findings: store.audit(
-        requireArgument(parsed.positional, 1, "Project id"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "handoff" && subcommand === "export") {
-    withStore(parsed.root, (store) => ({
-      handoff: store.exportHandoff(
-        requireArgument(arguments_, 0, "Project id"),
-        requireArgument(arguments_, 1, "Handoff directory"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "handoff" && subcommand === "verify") {
-    withStore(parsed.root, (store) => ({
-      handoff: store.verifyHandoffPack(
-        requireArgument(arguments_, 0, "Project id"),
-        requireArgument(arguments_, 1, "Handoff JSON file"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "project" && subcommand === "create") {
-    withStore(parsed.root, (store) => {
-      const id = requireArgument(arguments_, 0, "Project id");
-      const name = requireArgument(arguments_, 1, "Project name");
-      const description = arguments_.slice(2).join(" ") || name;
-      return {
-        project: store.createProject(
-          requireActor(parsed.actor),
-          id,
-          name,
-          description,
-        ),
-      };
-    });
-    return 0;
-  }
-  if (command === "work" && subcommand === "create") {
-    withStore(parsed.root, (store) => ({
-      work: store.createWork(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 1, "Work id"),
-        requireArgument(arguments_, 0, "Project id"),
-        requireArgument(arguments_, 2, "Work title"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "mandate" && subcommand === "issue") {
-    withStore(parsed.root, (store) => {
-      const workId = requireArgument(arguments_, 0, "Work id");
-      const file = requireArgument(arguments_, 1, "Mandate file");
-      return {
-        evidence: store.issueMandate(
-          requireActor(parsed.actor),
-          workId,
-          readFileSync(file),
-        ),
-      };
-    });
-    return 0;
-  }
-  if (command === "work" && subcommand === "claim") {
-    withStore(parsed.root, (store) => ({
-      work: store.claimWork(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Work id"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "evidence" && subcommand === "attach") {
-    withStore(parsed.root, (store) => ({
-      evidence: store.attachEvidence(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Work id"),
-        requireArgument(arguments_, 1, "Evidence kind"),
-        readFileSync(requireArgument(arguments_, 2, "Evidence file")),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "handoff" && subcommand === "create") {
-    withStore(parsed.root, (store) => ({
-      event: store.createHandoff(
-        requireActor(parsed.actor),
-        requireArgument(arguments_, 0, "Work id"),
-        parseActor(requireArgument(arguments_, 1, "Recipient")),
-        requireArgument(arguments_, 2, "Handoff summary"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "test" && subcommand === "record") {
-    withStore(parsed.root, (store) => {
-      const verdict = requireArgument(arguments_, 1, "Test verdict");
-      if (!isTestVerdict(verdict)) {
-        throw new Error("Test verdict must be PASS, FAIL, or BLOCKED.");
+      case "work": {
+        const action = pos[1];
+        if (action === "create") {
+          printJson(
+            store.createWork(
+              requireActor(parsed.actor),
+              arg(pos, 3, "work-id"),
+              arg(pos, 2, "project-id"),
+              arg(pos, 4, "title"),
+              candidateInput(
+                arg(pos, 5, "repository"),
+                arg(pos, 6, "commit"),
+                parsed.artifact,
+              ),
+            ),
+          );
+          return;
+        }
+        if (action === "claim") {
+          printJson(
+            store.claimWork(requireActor(parsed.actor), arg(pos, 2, "work-id")),
+          );
+          return;
+        }
+        if (action === "show") {
+          const work = store.work(arg(pos, 2, "work-id"));
+          if (work === null) throw new Error("Work item not found.");
+          printJson({ work, evidence: store.workEvidence(work.id) });
+          return;
+        }
+        if (action === "list") {
+          printJson(
+            store
+              .workItems(parsed.project ?? undefined)
+              .filter(
+                (item) =>
+                  parsed.status === null || item.status === parsed.status,
+              ),
+          );
+          return;
+        }
+        if (action === "queue") {
+          printJson(store.queue());
+          return;
+        }
+        throw new Error("Use work create, claim, show, list, or queue.");
       }
-      return {
-        work: store.recordTest(
-          requireActor(parsed.actor),
-          requireArgument(arguments_, 0, "Work id"),
-          verdict,
-          requireArgument(arguments_, 2, "Evidence hash"),
-        ),
-      };
-    });
-    return 0;
-  }
-  if (command === "judge" && subcommand === "record") {
-    withStore(parsed.root, (store) => {
-      const verdict = requireArgument(arguments_, 1, "Judge verdict");
-      if (!isJudgeVerdict(verdict)) {
-        throw new Error(
-          "Judge verdict must be Pass, Fail, Inconclusive, or ToolFailure.",
+      case "mandate": {
+        if (pos[1] !== "issue") throw new Error("Use mandate issue.");
+        const file = resolve(arg(pos, 3, "mandate-file"));
+        printJson(
+          store.issueMandate(
+            requireActor(parsed.actor),
+            arg(pos, 2, "work-id"),
+            readFileSync(file),
+          ),
         );
+        return;
       }
-      return {
-        work: store.recordJudge(
-          requireActor(parsed.actor),
-          requireArgument(arguments_, 0, "Work id"),
-          verdict,
-          requireArgument(arguments_, 2, "Evidence hash"),
-        ),
-      };
-    });
-    return 0;
-  }
-  if (command === "gate" && subcommand === "decide") {
-    withStore(parsed.root, (store) => {
-      const decision = requireArgument(arguments_, 1, "Gate decision");
-      if (!isGateDecision(decision)) {
-        throw new Error("Gate decision must be accept, reject, or stop.");
+      case "candidate": {
+        if (pos[1] !== "update") throw new Error("Use candidate update.");
+        printJson(
+          store.updateCandidate(
+            requireActor(parsed.actor),
+            arg(pos, 2, "work-id"),
+            candidateInput(
+              arg(pos, 3, "repository"),
+              arg(pos, 4, "commit"),
+              parsed.artifact,
+            ),
+          ),
+        );
+        return;
       }
-      return {
-        work: store.decideGate(
-          requireActor(parsed.actor),
-          requireArgument(arguments_, 0, "Work id"),
-          decision,
-        ),
-      };
-    });
-    return 0;
-  }
-  if (command === "export") {
-    withStore(parsed.root, (store) => ({
-      manifest: store.exportBundle(
-        requireArgument(parsed.positional, 1, "Bundle directory"),
-      ),
-    }));
-    return 0;
-  }
-  if (command === "import") {
-    const bundle = requireArgument(parsed.positional, 1, "Bundle directory");
-    const target =
-      arguments_[0] === undefined ? parsed.root : resolve(arguments_[0]);
-    withStore(target, (store) => ({
-      manifest: store.importBundle(bundle),
-      target,
-    }));
-    return 0;
-  }
-  if (command === "verify") {
-    const root = subcommand === undefined ? parsed.root : resolve(subcommand);
-    const store = new WorkstreamStore(root);
-    try {
-      const verification = store.verify();
-      emit({ verification });
-      return verification.valid ? 0 : 1;
-    } finally {
-      store.close();
+      case "evidence": {
+        if (pos[1] !== "attach") throw new Error("Use evidence attach.");
+        const file = resolve(arg(pos, 4, "evidence file"));
+        printJson(
+          store.attachEvidence(
+            requireActor(parsed.actor),
+            arg(pos, 2, "work-id"),
+            arg(pos, 3, "kind"),
+            readFileSync(file),
+          ),
+        );
+        return;
+      }
+      case "test": {
+        if (pos[1] !== "record") throw new Error("Use test record.");
+        const verdict: TestVerdict = unwrap(testVerdictFromUnknown(pos[3]));
+        const file = resolve(arg(pos, 4, "evidence file"));
+        printJson(
+          store.recordTest(
+            requireActor(parsed.actor),
+            arg(pos, 2, "work-id"),
+            verdict,
+            readFileSync(file),
+          ),
+        );
+        return;
+      }
+      case "judge": {
+        if (pos[1] !== "record") throw new Error("Use judge record.");
+        const verdict: JudgeVerdict = unwrap(judgeVerdictFromUnknown(pos[3]));
+        const file = resolve(arg(pos, 4, "evidence file"));
+        printJson(
+          store.recordJudge(
+            requireActor(parsed.actor),
+            arg(pos, 2, "work-id"),
+            verdict,
+            readFileSync(file),
+          ),
+        );
+        return;
+      }
+      case "gate": {
+        if (pos[1] !== "decide") throw new Error("Use gate decide.");
+        const decision: GateDecision = unwrap(gateDecisionFromUnknown(pos[3]));
+        printJson(
+          store.decideGate(
+            requireActor(parsed.actor),
+            arg(pos, 2, "work-id"),
+            decision,
+          ),
+        );
+        return;
+      }
+      case "activity": {
+        printJson(store.activity(pos[1]));
+        return;
+      }
+      case "audit": {
+        printJson(store.audit(parsed.project));
+        return;
+      }
+      case "verify": {
+        const report = store.verify();
+        printJson(report);
+        if (!report.valid) process.exitCode = 1;
+        return;
+      }
+      case "export": {
+        printJson(store.exportBundle(arg(pos, 1, "bundle directory")));
+        return;
+      }
+      case "import": {
+        printJson(store.importBundle(arg(pos, 1, "bundle directory")));
+        return;
+      }
+      case "receipt": {
+        if (pos[1] !== "export") throw new Error("Use receipt export.");
+        const receipt = store.exportDecisionReceipt(
+          arg(pos, 2, "work-id"),
+          arg(pos, 3, "directory"),
+        );
+        printJson({
+          workId: receipt.work.id,
+          decision: receipt.work.gateDecision?.decision ?? null,
+          candidate: receipt.work.candidate,
+          receiptSha256: receipt.receiptSha256,
+        });
+        return;
+      }
+      default:
+        throw new Error(`Unknown command ${command}. Run workstream --help.`);
     }
-  }
-  if (command === "work" && subcommand === "show") {
-    withStore(parsed.root, (store) => {
-      const workId = requireArgument(arguments_, 0, "Work id");
-      return { work: store.work(workId), activity: store.activity(workId) };
-    });
-    return 0;
-  }
-  if (command === "work" && subcommand === "queue") {
-    withStore(parsed.root, (store) => ({ work: store.queue() }));
-    return 0;
-  }
-  if (command === "work" && subcommand === "blocked") {
-    withStore(parsed.root, (store) => ({ work: store.blocked() }));
-    return 0;
-  }
-  if (command === "activity") {
-    withStore(parsed.root, (store) => ({
-      activity:
-        subcommand === undefined
-          ? store.activity()
-          : store.activity(subcommand),
-    }));
-    return 0;
-  }
-  throw new Error(help);
+  });
 };
 
 try {
-  process.exitCode = main();
+  execute(process.argv.slice(2));
 } catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(`workstream: ${message}\n`);
-  process.exitCode = 2;
+  process.stderr.write(
+    `error: ${error instanceof Error ? error.message : String(error)}\n`,
+  );
+  process.exitCode = 1;
 }

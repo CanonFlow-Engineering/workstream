@@ -25,6 +25,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run test:independent
   assays:
     runs-on: ubuntu-24.04
     needs: workstream
