@@ -1,0 +1,30 @@
+name: Workstream command center
+description: Validate and install the repository-contained Workstream skill catalog.
+inputs:
+  destination:
+    description: Explicit workspace destination for flattened skills.
+    required: true
+  skills:
+    description: Space-separated skill names. Leave empty to install all curated skills.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Validate portable catalog
+      shell: bash
+      run: python3 "${{ github.action_path }}/installer.py" validate
+    - name: Install workspace skills
+      shell: bash
+      env:
+        CATALOG: ${{ github.action_path }}
+        DESTINATION: ${{ inputs.destination }}
+        SKILLS: ${{ inputs.skills }}
+      run: |
+        set -eu
+        read -r -a names <<< "$SKILLS"
+        args=()
+        for name in "${names[@]}"; do args+=(--skill "$name"); done
+        if test ${#args[@]} -eq 0; then args=(--all); fi
+        python3 "$CATALOG/installer.py" install "${args[@]}" --dest "$DESTINATION"
+        python3 "$CATALOG/installer.py" verify "${args[@]}" --dest "$DESTINATION"

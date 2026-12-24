@@ -22,7 +22,7 @@ Both scripts pass deterministic clocks (`2026-08-17T00:00:00.000Z` and `STE_ASSA
 
 ## STEAssay and UI boundary
 
-STEAssay scans Markdown only: `README.md`, `AGENTS.md`, `src/cli-help.md`, `docs/**/*.md`, and `templates/**/*.md`. It does not scan TypeScript source or HTML page text. STEAssay `Pass` is bounded by its pinned policy, glossary, and observed Markdown scope. Advisory findings remain in the receipt and are reported.
+STEAssay scans Markdown only: `README.md`, `AGENTS.md`, `src/cli-help.md`, `docs/**/*.md`, `command-center/**/*.md`, and `templates/**/*.md`. It does not scan TypeScript source, F# source, Python installer behavior, or HTML page text. STEAssay `Pass` is bounded by its pinned policy, glossary, and observed Markdown scope. Advisory findings remain in the receipt and are reported.
 
 The browser board in `src/ui/` is outside those two repository gates. Because HTML, CSS, and JS change there, verification also runs the external HTML5Assay `chain` with pinned Node 24.19.0 and policy `cff-web-balanced` and retains per-stage verdicts. Static HTML5Assay rules currently return `Inconclusive` on source-only `cantTell` checks for ordinary HTML elements and linked assets; that result is preserved and never reported as `Pass` or full WCAG conformance.
 

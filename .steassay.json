@@ -6,6 +6,7 @@
     "AGENTS.md",
     "src/cli-help.md",
     "docs/**/*.md",
+    "command-center/**/*.md",
     "templates/**/*.md"
   ],
   "excludedGlobs": ["node_modules/**", "dist/**", "verification/**"],

@@ -5,4 +5,8 @@ dist/
 artifacts/
 *.tgz
 coverage/
+**/bin/
+**/obj/
+__pycache__/
+*.pyc
 .DS_Store

@@ -1,0 +1,98 @@
+{
+  "schemaVersion": "workstream-command-center/1",
+  "source": {
+    "repository": "CanonFlowFoundation/skills",
+    "revision": "7c598224a69771dcde262cab62fee91478ad6e16"
+  },
+  "artifacts": {
+    "README.md": "772722c42481da99c018a6d5cffd706cb1fdace52834a1ce56271e2cfc60e106",
+    "action.yml": "3193661efb6af54e2513fe9e34c48f7241596ccd229fa15648bb18d45400db9a",
+    "domain/catalog_core.py": "4299c0530cd2dee15fdff16cdf1dd39ad77017ece92b2e68d24e3d9084e088c2",
+    "installer.py": "b51b8b7ff0712044d88963bd772682c6c15610aa8c151a70cfe387fa8e0dde25",
+    "workflows.json": "e4fb10177dbad91d54dea0787d5f74de7b04769c8ca49998dc069fffd55aca6f"
+  },
+  "skills": [
+    {
+      "name": "workstream",
+      "category": "engineering/workflow",
+      "path": "skills/engineering/workflow/workstream",
+      "description": "Route a CanonFlow engineering task through Workstream profiles, candidate evidence, human gates, and offline receipts.",
+      "sourcePath": null,
+      "files": {
+        "SKILL.md": "37fd663ef68ced3ffc3e3ccc16331ccbb34d4c4a5f563a700f5c69c0ddc787b1"
+      }
+    },
+    {
+      "name": "functional-domain-modeling",
+      "category": "engineering/domain-modeling",
+      "path": "skills/engineering/domain-modeling/functional-domain-modeling",
+      "description": "Design domain types, invariants, workflows, and boundary mappings from business requirements.",
+      "sourcePath": "skills/engineering/domain-modeling/functional-domain-modeling",
+      "files": {
+        "SKILL.md": "41ec73d65c4140b548a905a86ee3885b10f756cf6ec52ff8afaef9d7ccf573b9"
+      }
+    },
+    {
+      "name": "defect-diagnosis",
+      "category": "engineering/verification",
+      "path": "skills/engineering/verification/defect-diagnosis",
+      "description": "Diagnose a reproducible defect with a tight red-capable loop, falsifiable hypotheses, and retained regression evidence.",
+      "sourcePath": null,
+      "files": {
+        "SKILL.md": "cd4fb95697cefe9d82188a1a8da8d40a28598582715a1aa869570f1e227e2973"
+      }
+    },
+    {
+      "name": "candidate-review",
+      "category": "engineering/verification",
+      "path": "skills/engineering/verification/candidate-review",
+      "description": "Review an exact candidate against repository standards and its originating specification without merging the two verdicts.",
+      "sourcePath": null,
+      "files": {
+        "SKILL.md": "0bd97f323e2dd52c82c1bdd81087f760c1cd29ed29a1a1da8bd06582f96a43d5"
+      }
+    },
+    {
+      "name": "evidence-bounded-verification",
+      "category": "engineering/verification",
+      "path": "skills/engineering/verification/evidence-bounded-verification",
+      "description": "Design or interpret verifier evidence, receipts, scope completeness, and authority without overstating observed results.",
+      "sourcePath": "skills/engineering/verification/evidence-bounded-verification",
+      "files": {
+        "SKILL.md": "ae55a20a4b1ee60a584729de4454e37db4825de5ae65dd386c800e60c436d684",
+        "references/claims.md": "f980882ce6e29851a9aea2ea29ecf0c8711a00bdbab583e01e548d872f98d6d4"
+      }
+    },
+    {
+      "name": "stylish-fsharp",
+      "category": "languages/fsharp",
+      "path": "skills/languages/fsharp/stylish-fsharp",
+      "description": "Write or review F# domain and application code using discriminated unions, explicit outcomes, and clear effect boundaries.",
+      "sourcePath": "skills/languages/fsharp/stylish-fsharp",
+      "files": {
+        "SKILL.md": "b0758322a282f23892ca648cdb7d5be639c4edf7551a58c67a88db530bef3f74",
+        "references/decisions.md": "9c4019115b2a6bed5b335d1e15cce9176c4b07b6fdf53531ac32467790a7376d"
+      }
+    },
+    {
+      "name": "controlled-technical-writing",
+      "category": "communication/technical-english",
+      "path": "skills/communication/technical-english/controlled-technical-writing",
+      "description": "Write or revise procedures and technical requirements using a project-owned vocabulary and explicit reader actions.",
+      "sourcePath": "skills/communication/technical-english/controlled-technical-writing",
+      "files": {
+        "SKILL.md": "92b6817f17325d21e3269784ceb1946f4cb9c63f7731034014c5c965fa38186d"
+      }
+    },
+    {
+      "name": "workflow-retrospective",
+      "category": "engineering/verification",
+      "path": "skills/engineering/verification/workflow-retrospective",
+      "description": "Convert observed workflow friction into a verified mechanical check, focused guidance, or explicit deletion.",
+      "sourcePath": null,
+      "files": {
+        "SKILL.md": "b6fd348c5807ca0e86ddb1784f1dcbe8eb15e850bd3d544ebe76656933dee4b0"
+      }
+    }
+  ]
+}

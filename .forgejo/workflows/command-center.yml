@@ -1,0 +1,27 @@
+name: Workstream command center
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate and stage the portable catalog
+        uses: ./command-center
+        with:
+          destination: ${{ runner.temp }}/workstream-skills
+      - name: Test portable installation
+        shell: bash
+        run: python3 -m unittest discover -s tests/command-center -v

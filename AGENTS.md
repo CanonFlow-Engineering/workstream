@@ -22,6 +22,14 @@ Actor IDs are ledger role labels, not authentication. An event is not proof beyo
 
 The human owner narrowed Workstream to the human gate ledger. Do not reintroduce Compass, `VISION.md`, Shape, Launch Readiness, Outcome Review, or an M3 milestone without a new explicit human mandate. See `docs/scope-decision.md`.
 
+The 2026-12-24 command-center direction authorizes the tracked F# evidence kernel and portable curated skill catalog. It does not authorize a generic YAML orchestrator, production cutover, merge, release, deployment, or GitHub publication. The TypeScript v0.2 package remains the production reference until complete parity and independent review support a separate human decision.
+
+## F# kernel and portable catalog
+
+Keep F# domain decisions in `fsharp/src/Workstream.Domain`; file and console effects belong in `fsharp/src/Workstream.Cli`. Live append and offline replay must share the same reducer. Run the native F# build and tests and retain FsAssay separately. The preview does not provide SQLite persistence or complete production CLI coverage.
+
+The `command-center/` distribution must remain self-contained in a fresh clone. Validate its manifest and file hashes, install only into an explicit workspace destination, reject symlink/path escape and collisions, and keep Forgejo Action verification separate from deployment. Do not silently modify global agent skill directories.
+
 ## Policy and workflow changes
 
 Review changes to `.workstream` policy, bundle schemas, the domain transition function, and CI workflows with the same care as a continuous-integration workflow. Live commands and bundle import must both validate through the pure `applyEvent` reducer in `src/domain/work-machine.ts`. Never bypass the reducer during replay.

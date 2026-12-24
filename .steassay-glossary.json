@@ -42,6 +42,18 @@
     "VISION": "Generated vision document from the retired prototype.",
     "WCAG": "Web Content Accessibility Guidelines.",
     "WSG-01": "Audit rule for active work without a mandate.",
-    "WSG-05": "Audit rule identifier upper bound for gate review."
+    "WSG-05": "Audit rule identifier upper bound for gate review.",
+    "ASD": "Simplified Technical English specification family.",
+    "ASD-STE100": "Simplified Technical English specification identifier.",
+    "DAG": "Directed acyclic graph.",
+    "DSL": "Domain-specific language.",
+    "DTO": "Data transfer object.",
+    "DU": "Discriminated union.",
+    "EF": "Entity Framework.",
+    "NET": ".NET platform token.",
+    "W0099": "Example diagnostic identifier in verifier evidence guidance.",
+    "WP1": "Work package one.",
+    "WP2": "Work package two.",
+    "YAML": "YAML Ain't Markup Language."
   }
 }

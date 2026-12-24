@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "id": "change/1",
+      "events": [
+        "work.created",
+        "mandate.issued",
+        "work.claimed",
+        "test.recorded",
+        "review.recorded",
+        "gate.decided"
+      ],
+      "humanGate": true
+    },
+    {
+      "id": "defect/1",
+      "events": [
+        "work.created",
+        "mandate.issued",
+        "work.claimed",
+        "defect.symptom-recorded",
+        "defect.red-repro-recorded",
+        "defect.minimized",
+        "defect.cause-identified",
+        "defect.regression-verified",
+        "test.recorded",
+        "review.recorded",
+        "gate.decided"
+      ],
+      "humanGate": true
+    },
+    {
+      "id": "rule-admission/1",
+      "events": [
+        "work.created",
+        "mandate.issued",
+        "work.claimed",
+        "rule.scope-defined",
+        "rule.specimens-recorded",
+        "rule.bite-recorded",
+        "test.recorded",
+        "review.recorded",
+        "gate.decided"
+      ],
+      "humanGate": true
+    }
+  ],
+  "receiptSchema": "workstream-fsharp-decision/0.1",
+  "skillCatalogSchema": "workstream-command-center/1"
+}

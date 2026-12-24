@@ -1,0 +1,15 @@
+{
+  "profile": "core",
+  "exclude": [
+    "**/obj/**",
+    "**/bin/**"
+  ],
+  "coreProjects": [
+    "fsharp/src/Workstream.Domain/Workstream.Domain.fsproj"
+  ],
+  "shellProjects": [
+    "fsharp/src/Workstream.Cli/Workstream.Cli.fsproj",
+    "fsharp/tests/Workstream.Domain.Tests/Workstream.Domain.Tests.fsproj"
+  ],
+  "shellNamespaces": []
+}

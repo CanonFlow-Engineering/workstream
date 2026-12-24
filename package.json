@@ -35,7 +35,9 @@
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:independent",
     "assay:typescript": "\"$npm_node_execpath\" scripts/run-typescript-assay.mjs",
     "assay:ste": "\"$npm_node_execpath\" scripts/run-ste-assay.mjs",
-    "test:independent": "node scripts/run-independent-tests.mjs"
+    "test:independent": "node scripts/run-independent-tests.mjs",
+    "command-center": "python3 command-center/installer.py",
+    "test:command-center": "python3 -m unittest discover -s tests/command-center -v"
   },
   "repository": {
     "type": "git",

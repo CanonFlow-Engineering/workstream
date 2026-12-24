@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/Workstream.Domain/Workstream.Domain.fsproj" />
+  <Project Path="src/Workstream.Cli/Workstream.Cli.fsproj" />
+  <Project Path="tests/Workstream.Domain.Tests/Workstream.Domain.Tests.fsproj" />
+</Solution>

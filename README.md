@@ -134,3 +134,32 @@ node scripts/require-authoritative-receipt.mjs .ste-assay/receipt.json Pass
 See [architecture](docs/architecture.md), [evidence contract](docs/evidence-contract.md), [CLI reference](docs/cli-reference.md), [independent test plan](docs/independent-test-plan.md), [Judge protocol](docs/judge-protocol.md), and [Assay boundary](docs/assay-boundary.md).
 
 Workstream is licensed under [Apache-2.0](LICENSE).
+
+## Workflow pilot
+
+The [workflow plan](docs/workflow-plan.md) covers profile selection, a human-led defect pilot and the scope of a review request.
+
+## F# command-center preview
+
+The `fsharp/` solution contains the WP1 deterministic Change, Defect, and Rule-Admission evidence kernel with candidate-bound observations and offline Decision Receipts. It builds and runs separately from the TypeScript production reference. See [F# kernel](docs/fsharp-kernel.md) for its scope and current limits.
+
+```sh
+dotnet build fsharp/Workstream.FSharp.slnx
+cd fsharp
+dotnet test --project tests/Workstream.Domain.Tests/Workstream.Domain.Tests.fsproj
+```
+
+The portable curated skill catalog and Forgejo Action are tracked as WP2. A fresh command-center clone must carry its skill files, manifest hashes, installer, workflow identities, and Action without requiring the host CanonFlow skills checkout.
+
+## Portable command center
+
+The `command-center/` directory carries eight curated skills, explicit Change/Defect/Rule-Admission identities, a standard-library installer, and a composite Forgejo Action. Install into a dedicated explicit workspace path:
+
+```sh
+npm run command-center -- validate
+npm run command-center -- install --all --dest /tmp/workstream-workspace/skills
+npm run command-center -- verify --all --dest /tmp/workstream-workspace/skills
+npm run test:command-center
+```
+
+See [Command center](command-center/README.md) for offline installation, upstream synchronization, and Action behavior. Installation does not modify a global agent directory by default.
